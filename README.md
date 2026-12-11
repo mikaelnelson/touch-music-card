@@ -231,6 +231,8 @@ Prefer `library://` ids where you can. Those are Music Assistant's own library n
 | `keyboard_layout` | `qwerty` | Letter layout of the on-screen keyboard: `qwerty`, `azerty`, `nb` (Norwegian, with Æ Ø Å) or `abc` (alphabetical). |
 | `arrows` | `true` | Scroll buttons beside the lists, for panels without a scrollbar. |
 | `transfer_on_switch` | `true` | Move the queue along when you switch speaker. `false` switches the view only. |
+| `multi_zone` | `false` | Pick several speakers at once, AirPlay style. See [Playing on several speakers at once](#playing-on-several-speakers-at-once). |
+| `zone_labels` | `true` | Show each zone's name next to its icon. The buttons wrap onto a second row when they don't fit. `false` shows icons only. |
 | `retry_next` | `true` | Re-send a skip if nothing happens, which Chromecast players sometimes need. |
 | `language` | follows HA | A language from [translations](translations/), for example `en` or `nl`. Sets both the card and its editor. A text that is not translated yet shows in English. See [Translations](#translations). |
 
@@ -283,6 +285,19 @@ zones:
 ```
 
 Which one you need depends on your speakers. Can they group themselves (Sonos, and several other players Music Assistant can sync), use `join`: it is the smoothest. Can they not, or do you want to combine different kinds of speakers, make a group in Music Assistant.
+
+**Or pick them on the fly with `multi_zone: true`.** Every zone button becomes a toggle, like the speaker list in AirPlay. The zone you start from leads; tapping another zone joins it to the leader in a Music Assistant sync group, and tapping it again takes it out. Tap the leader while others are in the group and the next speaker takes over the music. What is lit always follows the leader's `group_members` in Home Assistant, so a group made elsewhere shows up too. Music Assistant decides which speakers can sync with each other (a player's *can group with* list); a speaker it cannot group simply stays out.
+
+```yaml
+multi_zone: true
+zones:
+  - name: Entry
+    entity: media_player.entry_tablet
+  - name: Office
+    entity: media_player.office
+  - name: Living Room
+    entity: media_player.living_room
+```
 
 **Speakers that Music Assistant reaches through Home Assistant.** Music Assistant can use any Home Assistant media player through its *Home Assistant MediaPlayers* provider. As far as I can tell, it then makes no Home Assistant entity of its own for that speaker. The card can only point at the speaker's own entity, which gets a bare stream from Music Assistant: no title, no cover, no queue. Play, pause and volume work, next and previous do not. The card says *No track info from Music Assistant* in that case. The fix is one switch in Music Assistant. Open the speaker's player settings there and switch on **Expose this player to Home Assistant**. Music Assistant then makes a second `media_player` for the same speaker. That one is a real Music Assistant player, so point the zone at it: title, cover, shuffle, repeat and next/previous all work. Thanks to [@CountParadox](https://github.com/CountParadox) for finding this and testing it ([#2](https://github.com/mnrgrrt/touch-music-card/issues/2)).
 
@@ -341,6 +356,7 @@ categories:
 | `icon` | music note | Icon shown when an item has no image. |
 | `limit` | all | Maximum number of items. |
 | `play` | `true` | Tapping an item plays it straight away. Set `false` to open it instead. |
+| `enqueue` | `replace` | How a tapped item is played: `replace` (the queue), `play` (now, keeping the rest of the queue), `next` or `add`. Use `play` for an *Up next* list built from the current queue, so a tap skips ahead instead of wiping it. |
 
 ### Tile
 

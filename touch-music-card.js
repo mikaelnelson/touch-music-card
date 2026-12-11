@@ -41,6 +41,8 @@ const esc = (s) => String(s == null ? '' : s)
   .replace(/"/g, '&quot;');
 
 const SPEELT = ['playing', 'paused', 'buffering'];
+// enqueue modes a tile or an entity source may ask for; anything else means 'replace'
+const ENQUEUE = ['play', 'next', 'add', 'replace'];
 
 // Music Assistant serves the covers it proxies itself over plain http, on its
 // own address. On a dashboard opened over https - Nabu Casa, a reverse proxy -
@@ -488,6 +490,13 @@ ha-icon { pointer-events:none; }
 .zones button.on ha-icon { color:var(--acc); }
 .zones button.speelt::after { content:''; position:absolute; bottom:3px; width:3px; height:3px;
         border-radius:999px; background:var(--acc); }
+/* zone_labels: icon + name, wrapping onto a second row when they don't fit */
+.zones.labels { grid-template-columns:repeat(auto-fill,minmax(86px,1fr)); }
+.zones.labels button { gap:5px; padding:0 8px; justify-content:flex-start; min-width:0; }
+.zones .zn { font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.zones button.on .zn { color:var(--primary-text-color,#e9e9ea); }
+/* multi_zone: every speaker in the group is lit; the leader gets the accent */
+.zones.multi button.lid { background:var(--ov2); color:var(--primary-text-color,#e9e9ea); }
 
 /* de speler is de hoofdzaak van de linkerkolom */
 .np { flex:1 1 auto; min-height:0; display:flex; flex-direction:column;
@@ -1119,6 +1128,7 @@ class MusicAssistantTouchCard extends HTMLElement {
       icon: b.icon || '',
       play: b.play !== false,
       radio_mode: b.radio_mode === true,
+      enqueue: b.enqueue || null,
     }));
   }
 
@@ -1435,6 +1445,73 @@ class MusicAssistantTouchCard extends HTMLElement {
     if (gedaan) await new Promise((r) => setTimeout(r, 350));
   }
 
+  // ---------- multi_zone: AirPlay-style, several speakers in sync ----------
+  // The zone picked first leads a Music Assistant group; tapping another zone
+  // joins it to the leader or takes it out again. What is lit comes from the
+  // leader's group_members in Home Assistant, so it always shows the real group.
+  _multi() { return this._cfg.multi_zone === true && this._zoneLijst().length > 1; }
+
+  _zoneEnt(i) { const z = this._zoneLijst()[i]; return z ? this._maSpeler(z.entity).ent : null; }
+
+  // Indexes of the zones that are in the leader's group, the leader included.
+  _groepLeden() {
+    const leider = this._speler();
+    const st = this._st(leider);
+    const gm = (st && st.attributes && st.attributes.group_members) || [];
+    const uit = [];
+    this._zoneLijst().forEach((z, i) => {
+      if (i === this._zone || gm.indexOf(this._zoneEnt(i)) !== -1) uit.push(i);
+    });
+    return uit;
+  }
+
+  async _wisselLid(i, el) {
+    const leider = this._speler();
+    const ent = this._zoneEnt(i);
+    if (!ent) return;
+    const leden = this._groepLeden();
+    if (el) el.classList.add('bezig');
+    try {
+      if (i !== this._zone) {
+        if (leden.indexOf(i) !== -1) {
+          await this._call('media_player', 'unjoin', {}, { entity_id: ent });
+        } else {
+          await this._call('media_player', 'join', { group_members: [ent] }, { entity_id: leider });
+        }
+        return;
+      }
+      // The leader itself was tapped. Alone, it stays: something has to play.
+      const rest = leden.filter((k) => k !== i);
+      if (!rest.length) return;
+      // Otherwise the next speaker in the group takes over the music and the
+      // others follow it; the old leader drops out.
+      const nieuw = rest[0];
+      const nieuwEnt = this._zoneEnt(nieuw);
+      const andere = rest.slice(1).map((k) => this._zoneEnt(k)).filter(Boolean);
+      const st = this._st(leider);
+      const speelde = st && SPEELT.includes(st.state);
+      for (const k of rest) {
+        await this._call('media_player', 'unjoin', {}, { entity_id: this._zoneEnt(k) }).catch(() => {});
+      }
+      this._zone = nieuw;
+      this._opt = null;
+      if (speelde) {
+        this._opt = { state: 'playing', tot: Date.now() + 12000 };
+        await this._call('music_assistant', 'transfer_queue',
+          { source_player: leider, auto_play: true }, { entity_id: nieuwEnt }).catch((e) => this._fout(e));
+      }
+      if (andere.length) {
+        await this._call('media_player', 'join', { group_members: andere }, { entity_id: nieuwEnt })
+          .catch((e) => this._fout(e));
+      }
+    } catch (e) {
+      this._fout(e);
+    } finally {
+      if (el) el.classList.remove('bezig');
+      this._syncSpeler();
+    }
+  }
+
   // Van speler wisselen. Speelt er iets? Dan verhuist de wachtrij mee.
   // Zet transfer_on_switch: false in de config om alleen van beeld te wisselen.
   async _wisselZone(i, el) {
@@ -1524,7 +1601,7 @@ class MusicAssistantTouchCard extends HTMLElement {
     this._syncSpeler();
   }
 
-  async _speel(uri, radio, el, naam, laad) {
+  async _speel(uri, radio, el, naam, laad, enqueue) {
     if (!uri) return;
     if (el) el.classList.add('bezig');
     this._opt = { state: 'playing', tot: Date.now() + 8000 };
@@ -1533,7 +1610,7 @@ class MusicAssistantTouchCard extends HTMLElement {
       await this._voorbereiden();
       await this._startVolume();
       await this._call('music_assistant', 'play_media',
-        { media_id: uri, enqueue: 'replace', radio_mode: !!radio },
+        { media_id: uri, enqueue: ENQUEUE.includes(enqueue) ? enqueue : 'replace', radio_mode: !!radio },
         { entity_id: this._speler() });
     } catch (e) {
       this._laadKlaar();
@@ -1747,8 +1824,12 @@ class MusicAssistantTouchCard extends HTMLElement {
 
   _tekenZones() {
     const el = this.shadowRoot.getElementById('zones');
+    const labels = this._cfg.zone_labels !== false;
+    el.classList.toggle('labels', labels);
+    el.classList.toggle('multi', this._multi());
     el.innerHTML = this._zoneLijst().map((z, i) =>
-      `<button data-act="zone" data-i="${i}" title="${esc(z.name || '')}">${svg(z.icon || 'speaker')}</button>`).join('');
+      `<button data-act="zone" data-i="${i}" title="${esc(z.name || '')}">${svg(z.icon || 'speaker')}`
+      + `${labels && z.name ? `<span class="zn">${esc(z.name)}</span>` : ''}</button>`).join('');
   }
 
   // Navigatieknoppen naar andere dashboardweergaven, zodat de view uit
@@ -1771,7 +1852,7 @@ class MusicAssistantTouchCard extends HTMLElement {
     if (!t) return;
     const a = t.dataset.act;
     const i = t.dataset.i !== undefined ? parseInt(t.dataset.i, 10) : null;
-    if (a === 'zone') this._wisselZone(i, t);
+    if (a === 'zone') { if (this._multi()) this._wisselLid(i, t); else this._wisselZone(i, t); }
     else if (a === 'link') this._ganaar(((this._cfg.links || [])[i] || {}).path);
     else if (a === 'vol+') this._volStap(1);
     else if (a === 'vol-') this._volStap(-1);
@@ -1807,7 +1888,7 @@ class MusicAssistantTouchCard extends HTMLElement {
         const cat = this._cats[this._cat] || {};
         const laad = [tl.loading_indicator, cat.loading_indicator, this._cfg.loading_indicator]
           .find((v) => typeof v === 'boolean');
-        this._speel(tl.uri, tl.radio_mode, t, tl.name, laad);
+        this._speel(tl.uri, tl.radio_mode, t, tl.name, laad, tl.enqueue);
       }
       else this._open({ name: tl.name, uri: tl.uri }, t, 'home');
     }
@@ -2202,9 +2283,11 @@ class MusicAssistantTouchCard extends HTMLElement {
     const ent = this._actief();
     const eigen = this._speler();
     const zones = this._zoneLijst();
+    const leden = this._multi() ? this._groepLeden() : [];
     const zs = sr.querySelectorAll('#zones button');
     zs.forEach((b, i) => {
       b.classList.toggle('on', i === this._zone);
+      b.classList.toggle('lid', this._multi() && i !== this._zone && leden.indexOf(i) !== -1);
       const z = zones[i];
       const zst = z && this._st(this._maSpeler(z.entity).ent);
       b.classList.toggle('speelt', !!(zst && SPEELT.includes(zst.state)));
