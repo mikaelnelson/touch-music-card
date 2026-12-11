@@ -232,6 +232,7 @@ Prefer `library://` ids where you can. Those are Music Assistant's own library n
 | `arrows` | `true` | Scroll buttons beside the lists, for panels without a scrollbar. |
 | `transfer_on_switch` | `true` | Move the queue along when you switch speaker. `false` switches the view only. |
 | `multi_zone` | `false` | Pick several speakers at once, AirPlay style. See [Playing on several speakers at once](#playing-on-several-speakers-at-once). |
+| `zone_layout` | `buttons` | `list` shows the speakers as a vertical list, one row each with its name and an on/off switch, like the AirPlay speaker sheet. With `multi_zone` the switches add speakers to or take them out of the group; without it they pick the one speaker. |
 | `zone_labels` | `true` | Show each zone's name next to its icon. The buttons wrap onto a second row when they don't fit. `false` shows icons only. |
 | `retry_next` | `true` | Re-send a skip if nothing happens, which Chromecast players sometimes need. |
 | `language` | follows HA | A language from [translations](translations/), for example `en` or `nl`. Sets both the card and its editor. A text that is not translated yet shows in English. See [Translations](#translations). |

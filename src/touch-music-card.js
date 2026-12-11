@@ -145,6 +145,19 @@ ha-icon { pointer-events:none; }
 .zones button.on .zn { color:var(--primary-text-color,#e9e9ea); }
 /* multi_zone: every speaker in the group is lit; the leader gets the accent */
 .zones.multi button.lid { background:var(--ov2); color:var(--primary-text-color,#e9e9ea); }
+/* zone_layout: list - one row per speaker with a switch, like the AirPlay sheet */
+.zones.zlijst { display:flex; flex-direction:column; gap:2px; }
+.wrap .zones.zlijst button { height:44px; border-radius:9px; justify-content:flex-start; gap:12px;
+        padding:0 12px; width:100%; }
+.wrap .zones.zlijst ha-icon { --mdc-icon-size:22px; }
+.zones.zlijst .zn { flex:1 1 auto; text-align:left; font-size:15px; }
+.zones.zlijst button.speelt::after { display:none; }
+.zones .sw { flex:0 0 auto; width:40px; height:24px; border-radius:999px; background:var(--ov2);
+        position:relative; transition:background .15s; }
+.zones .sw::after { content:''; position:absolute; top:3px; left:3px; width:18px; height:18px;
+        border-radius:999px; background:var(--flauw); transition:transform .15s, background .15s; }
+.zones button.on .sw, .zones button.lid .sw { background:var(--acc); }
+.zones button.on .sw::after, .zones button.lid .sw::after { transform:translateX(16px); background:#fff; }
 
 /* de speler is de hoofdzaak van de linkerkolom */
 .np { flex:1 1 auto; min-height:0; display:flex; flex-direction:column;
@@ -1472,12 +1485,15 @@ class MusicAssistantTouchCard extends HTMLElement {
 
   _tekenZones() {
     const el = this.shadowRoot.getElementById('zones');
-    const labels = this._cfg.zone_labels !== false;
-    el.classList.toggle('labels', labels);
+    const lijst = this._cfg.zone_layout === 'list';
+    const labels = lijst || this._cfg.zone_labels !== false;
+    el.classList.toggle('labels', labels && !lijst);
+    el.classList.toggle('zlijst', lijst);
     el.classList.toggle('multi', this._multi());
     el.innerHTML = this._zoneLijst().map((z, i) =>
       `<button data-act="zone" data-i="${i}" title="${esc(z.name || '')}">${svg(z.icon || 'speaker')}`
-      + `${labels && z.name ? `<span class="zn">${esc(z.name)}</span>` : ''}</button>`).join('');
+      + `${labels && z.name ? `<span class="zn">${esc(z.name)}</span>` : ''}`
+      + `${lijst ? '<span class="sw"></span>' : ''}</button>`).join('');
   }
 
   // Navigatieknoppen naar andere dashboardweergaven, zodat de view uit
